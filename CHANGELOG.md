@@ -5,6 +5,10 @@ All notable changes to PopBook Studio are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Viewer: free camera — drag to orbit, right-drag / Shift-drag / two fingers to pan, wheel or pinch to zoom, with limits and a reset button.
+- Viewer: text magnifier — click or tap any text block on the printed page to read it in a larger card (A−/A+, keeps formulas and symbols).
+
 ## [0.1.1] — 2026-11-04
 
 ### Added

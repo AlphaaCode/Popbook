@@ -1,6 +1,8 @@
 // Interface strings. A book can override any key with "ui": { ... } in book.json.
 export const UI = {
   en: {
+    camReset: 'Reset view', camHelp: 'Drag to turn · right-drag or Shift+drag to move · wheel or pinch to zoom',
+    lens: 'Magnifier', lensBigger: 'Larger text', lensSmaller: 'Smaller text', lensClose: 'Close',
     brand: 'PopBook · interactive pop-up book', popup: 'Pop-up book', lesson: 'Lesson', plan: 'Contents', howtoLab: 'HOW TO USE',
     howto: 'Touch the models on the right, answer the prediction, then lift the flap. A finished lesson gets its stamp. ▶ Demo gives a guided tour.',
     vocab: 'Vocabulary', predict: 'Predict first', why: 'WHY?', lift: 'Lift the flap', answerFirst: 'answer the prediction first', toSee: 'to see the answer',
@@ -15,6 +17,8 @@ export const UI = {
     gantt: 'GANTT CHART', simul: 'At human scale, the tasks seem to run at the same time.', oneAtTime: 'Only one task at a time: the OS switches between them.', startCore: 'Touch the core to start the scheduler.'
   },
   fr: {
+    camReset: 'Recentrer la vue', camHelp: 'Glisser : tourner · clic droit ou Maj+glisser : déplacer · molette ou pincer : zoomer',
+    lens: 'Loupe', lensBigger: 'Agrandir le texte', lensSmaller: 'Réduire le texte', lensClose: 'Fermer',
     brand: 'PopBook · livre pop-up interactif', popup: 'Livre pop-up', lesson: 'Leçon', plan: 'Plan du cours', howtoLab: 'MODE D’EMPLOI',
     howto: 'Touchez les maquettes à droite, répondez à la prédiction, puis soulevez le rabat. Une leçon terminée reçoit son tampon. ▶ Démo fait la visite guidée.',
     vocab: 'Vocabulaire', predict: 'Prédisez d’abord', why: 'POURQUOI ?', lift: 'Soulevez le rabat', answerFirst: 'répondez d’abord à la prédiction', toSee: 'pour voir la réponse',
@@ -29,6 +33,8 @@ export const UI = {
     gantt: 'DIAGRAMME DE GANTT', simul: 'À l’échelle humaine, les tâches semblent tourner en même temps.', oneAtTime: 'Une seule tâche à la fois : le SE alterne.', startCore: 'Touchez le cœur pour démarrer l’ordonnanceur.'
   },
   ar: {
+    camReset: 'إعادة ضبط المنظر', camHelp: 'اسحب للتدوير · الزر الأيمن أو Shift مع السحب للتحريك · العجلة أو القرص للتكبير',
+    lens: 'المكبّر', lensBigger: 'تكبير النص', lensSmaller: 'تصغير النص', lensClose: 'إغلاق',
     brand: 'PopBook · كتاب منبثق تفاعلي', popup: 'كتاب منبثق', lesson: 'الدرس', plan: 'المحتويات', howtoLab: 'طريقة الاستعمال',
     howto: 'المس المجسمات على اليمين، أجب عن التوقع، ثم ارفع الغطاء. يحصل الدرس المكتمل على ختمه. ▶ عرض يقدم جولة موجهة.',
     vocab: 'المصطلحات', predict: 'توقّع أولاً', why: 'لماذا؟', lift: 'ارفع الغطاء', answerFirst: 'أجب عن التوقع أولاً', toSee: 'لرؤية الإجابة',

@@ -112,6 +112,7 @@ export async function startViewer({ book: input, base = '.', allowCustom = true 
     }
     h += `</div><div class="folio">${i === 0 && S.kind === 'cover' ? 'i' : '— ' + (i * 2) + ' —'}</div>`;
     pageEl.innerHTML = h;
+    pageEl.querySelectorAll(ZOOMABLE).forEach(el => { el.classList.add('zoomable'); el.tabIndex = 0; });
     // controls
     const cbox = pageEl.querySelector('.controls');
     (scn.controls || []).forEach(c => {
@@ -143,13 +144,67 @@ export async function startViewer({ book: input, base = '.', allowCustom = true 
     if (!st.stamped && st.answered >= 0 && S.targets.every(t => st.touched.has(t))) { st.stamped = true; stamps[i] = 1; try { localStorage.setItem(KEY, JSON.stringify(stamps)); } catch (e) {} }
     updateStamp(); updateBar(); }
 
+  /* ---------- magnifier: read any text block of the printed page in a larger reading card ---------- */
+  // The page itself is never touched: the chosen block is cloned (same classes, so the same fonts and maths).
+  const ZOOMABLE = 'h1, .concept, .formula, .plan, dt, dd, .quiz > p, .under';
+  const LENS_STEPS = [1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+  let lensOpen = false, lensStep = (() => { let v = 0; try { v = +localStorage.getItem('popbook:lens'); } catch (e) {} return LENS_STEPS.includes(v) ? LENS_STEPS.indexOf(v) : -1; })();
+  const lens = document.createElement('div'); lens.id = 'lens'; lens.hidden = true; lens.dir = book.dir;
+  lens.innerHTML = `<div class="lensBack"></div><div class="lensCard" role="dialog" aria-modal="true" aria-label="${esc(ui.lens)}"><div class="lensBar"><span class="lensKick"></span><span class="lensTools">`
+    + `<button type="button" class="lensMinus" aria-label="${esc(ui.lensSmaller)}" title="${esc(ui.lensSmaller)}">A−</button><span class="lensPct"></span>`
+    + `<button type="button" class="lensPlus" aria-label="${esc(ui.lensBigger)}" title="${esc(ui.lensBigger)}">A+</button>`
+    + `<button type="button" class="lensClose" aria-label="${esc(ui.lensClose)}" title="${esc(ui.lensClose)}">✕</button></span></div><div class="lensScroll"><div class="lensBody"></div></div></div>`;
+  document.body.append(lens);
+  const lensCard = lens.querySelector('.lensCard'), lensBody = lens.querySelector('.lensBody'), lensPct = lens.querySelector('.lensPct');
+  let lensFrom = null;
+  function setLensStep(k) { lensStep = K.clamp(k, 0, LENS_STEPS.length - 1); const z = LENS_STEPS[lensStep]; lensBody.style.zoom = z;
+    lensPct.textContent = Math.round(z * 100) + ' %'; lens.querySelector('.lensMinus').disabled = lensStep === 0; lens.querySelector('.lensPlus').disabled = lensStep === LENS_STEPS.length - 1;
+    try { localStorage.setItem('popbook:lens', z); } catch (e) {} }
+  function lensContent(el) {
+    if (el.matches('dt, dd')) { const dt = el.matches('dt') ? el : el.previousElementSibling, dl = document.createElement('dl'); dl.append(dt.cloneNode(true), dt.nextElementSibling.cloneNode(true)); return dl; }
+    if (el.matches('.quiz > p')) return el.parentElement.cloneNode(true); // question + its options, read-only
+    return el.cloneNode(true); }
+  function openLens(el) {
+    if (lensOpen) return; const S = SP[cur], c = lensContent(el);
+    c.querySelectorAll('.zoomable').forEach(x => { x.classList.remove('zoomable'); x.removeAttribute('tabindex'); }); c.classList.remove('zoomable'); c.removeAttribute('tabindex');
+    c.querySelectorAll('button').forEach(b => { b.disabled = true; b.tabIndex = -1; });
+    lensBody.replaceChildren(c);
+    lens.querySelector('.lensKick').textContent = (cur === 0 && S.kind === 'cover' ? ui.popup : ui.lesson + ' ' + cur) + ' · ' + S.short;
+    if (lensStep < 0) lensStep = LENS_STEPS.indexOf(narrow ? 1.25 : 1.75); setLensStep(lensStep);
+    lensOpen = true; lens.hidden = false; hideTip(); lensFrom = el;
+    // the card grows out of the block that was touched
+    const a = el.getBoundingClientRect(), b = lensCard.getBoundingClientRect();
+    const sx = Math.max(0.05, a.width / b.width), sy = Math.max(0.05, a.height / b.height);
+    lensCard.animate([{ transform: `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${sx}, ${sy})`, opacity: 0.2 }, { transform: 'none', opacity: 1 }],
+      { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 280, easing: 'cubic-bezier(.2,.8,.25,1)' });
+    lens.querySelector('.lensBack').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220 });
+    lens.querySelector('.lensClose').focus({ preventScroll: true }); }
+  function closeLens() { if (!lensOpen) return; lensOpen = false;
+    const done = () => { lens.hidden = true; lensBody.replaceChildren(); if (lensFrom && document.contains(lensFrom)) lensFrom.focus({ preventScroll: true }); lensFrom = null; };
+    const an = lensCard.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(8px) scale(.97)' }], { duration: 150, easing: 'ease-in' });
+    lens.querySelector('.lensBack').animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150 }); an.onfinish = done; }
+  lens.querySelector('.lensBack').onclick = closeLens; lens.querySelector('.lensClose').onclick = closeLens;
+  lens.querySelector('.lensPlus').onclick = () => setLensStep(lensStep + 1); lens.querySelector('.lensMinus').onclick = () => setLensStep(lensStep - 1);
+  addEventListener('keydown', e => { if (!lensOpen) return;
+    if (e.key === 'Escape') { e.preventDefault(); closeLens(); }
+    else if (e.key === '+' || e.key === '=') { e.preventDefault(); setLensStep(lensStep + 1); }
+    else if (e.key === '-' || e.key === '_') { e.preventDefault(); setLensStep(lensStep - 1); }
+    else if (e.key === 'Tab') { const f = [...lens.querySelectorAll('.lensTools button:not(:disabled)')]; const i = f.indexOf(document.activeElement); e.preventDefault(); f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus(); } });
+  pageEl.addEventListener('click', e => { const z = e.target.closest('.zoomable'); if (!z || e.target.closest(NO_DRAG) || getSelection().toString()) return; openLens(z); });
+  pageEl.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('zoomable')) { e.preventDefault(); openLens(e.target); } });
+
   /* ---------- homography: HTML page onto the 3D page ---------- */
   function solve(A, b) { const n = b.length; for (let i = 0; i < n; i++) { let m = i; for (let r = i + 1; r < n; r++) if (Math.abs(A[r][i]) > Math.abs(A[m][i])) m = r; [A[i], A[m]] = [A[m], A[i]]; [b[i], b[m]] = [b[m], b[i]];
       for (let r = i + 1; r < n; r++) { const f = A[r][i] / A[i][i]; for (let c = i; c < n; c++) A[r][c] -= f * A[i][c]; b[r] -= f * b[i]; } }
     const x = new Array(n); for (let i = n - 1; i >= 0; i--) { let s = b[i]; for (let c = i + 1; c < n; c++) s -= A[i][c] * x[c]; x[i] = s / A[i][i]; } return x; }
   const PW = 600, PH = 860;
   const CORN = [new THREE.Vector3(-0.965, PY + 0.001, -0.625), new THREE.Vector3(-0.1, PY + 0.001, -0.625), new THREE.Vector3(-0.1, PY + 0.001, 0.615), new THREE.Vector3(-0.965, PY + 0.001, 0.615)];
-  function placePage() { if (narrow) return; const r = canvas.getBoundingClientRect(); const d = CORN.map(v => { const p = v.clone().project(camera); return [(p.x + 1) / 2 * r.width, (1 - p.y) / 2 * r.height]; });
+  const camSpace = new THREE.Vector3();
+  function placePage() { if (narrow) return;
+    // a page corner behind the camera (very close free-camera views) has no valid projection: hide the printed page then
+    const behind = CORN.some(v => camSpace.copy(v).applyMatrix4(camera.matrixWorldInverse).z > -camera.near * 2);
+    pageEl.style.visibility = behind ? 'hidden' : ''; if (behind) return;
+    const r = canvas.getBoundingClientRect(); const d = CORN.map(v => { const p = v.clone().project(camera); return [(p.x + 1) / 2 * r.width, (1 - p.y) / 2 * r.height]; });
     const s = [[0, 0], [PW, 0], [PW, PH], [0, PH]]; const A = [], b = [];
     for (let i = 0; i < 4; i++) { const [x, y] = s[i], [u, v] = d[i]; A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u); A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v); }
     const h = solve(A, b); pageEl.style.transform = `matrix3d(${h[0]},${h[3]},0,${h[6]},${h[1]},${h[4]},0,${h[7]},0,0,1,0,${h[2]},${h[5]},0,1)`; }
@@ -167,6 +222,69 @@ export async function startViewer({ book: input, base = '.', allowCustom = true 
   async function flyTo(pos, look, dur = 1.2) { const p0 = camera.position.clone(), l0 = camLook.clone(); await tween(dur, u => { camera.position.lerpVectors(p0, pos, u); camLook.lerpVectors(l0, look, u); camera.lookAt(camLook); }, 'io'); }
   const closeUp = (f, d) => { const look = new THREE.Vector3(...f); return { pos: look.clone().add(new THREE.Vector3(0, Math.sin(PITCH) * d, Math.cos(PITCH) * d)), look }; };
 
+  /* ---------- free camera: orbit / pan / zoom around the book (the book itself never moves) ---------- */
+  // camMode 'user' = the reader moved the camera; the orbit below drives it, damped towards a goal.
+  const ORB = { phiMin: 0.06, phiMax: 1.2, thMax: 1.3, rMin: 0.62, rMaxK: 1.7, x: [-1.0, 1.0], z: [-0.66, 0.66] };
+  const mkOrb = () => ({ t: new THREE.Vector3(), r: 1, phi: 0, th: 0 });
+  const orb = { cur: mkOrb(), goal: mkOrb() }; let camResetting = false;
+  function toOrb(pos, look, o) { const off = pos.clone().sub(look); o.t.copy(look); o.r = off.length(); o.phi = Math.acos(K.clamp(off.y / o.r, -1, 1)); o.th = Math.atan2(off.x, off.z); }
+  function clampGoal() { const g = orb.goal, rMax = camHome.pos.distanceTo(camHome.look) * ORB.rMaxK;
+    g.r = K.clamp(g.r, ORB.rMin, rMax); g.phi = K.clamp(g.phi, ORB.phiMin, ORB.phiMax); g.th = K.clamp(g.th, -ORB.thMax, ORB.thMax);
+    g.t.x = K.clamp(g.t.x, ORB.x[0], ORB.x[1]); g.t.z = K.clamp(g.t.z, ORB.z[0], ORB.z[1]); }
+  function takeCamera() { camResetting = false; if (camMode === 'user') return; toOrb(camera.position, camLook, orb.cur); toOrb(camera.position, camLook, orb.goal); camMode = 'user'; }
+  function applyOrb(o) { const s = Math.sin(o.phi); camera.position.set(o.t.x + o.r * s * Math.sin(o.th), o.t.y + o.r * Math.cos(o.phi), o.t.z + o.r * s * Math.cos(o.th)); camLook.copy(o.t); camera.lookAt(camLook); }
+  function stepOrb(dt) { if (camMode !== 'user') return; const c = orb.cur, g = orb.goal, k = 1 - Math.exp(-dt * 11);
+    c.r += (g.r - c.r) * k; c.phi += (g.phi - c.phi) * k; c.th += (g.th - c.th) * k; c.t.lerp(g.t, k); applyOrb(c);
+    if (camResetting && Math.abs(c.r - g.r) < 1e-3 && Math.abs(c.phi - g.phi) < 1e-3 && Math.abs(c.th - g.th) < 1e-3 && c.t.distanceTo(g.t) < 1e-3) {
+      camResetting = false; camMode = 'home'; camera.position.copy(camHome.pos); camLook.copy(camHome.look); camera.lookAt(camLook); camBtn.classList.remove('away'); } }
+  function resetCamera() { if (camMode !== 'user') return; toOrb(camHome.pos, camHome.look, orb.goal); camResetting = true; }
+  const canCam = () => !busy && !demoRunning && !lensOpen;
+  // pixel → world scale at the target distance, for panning
+  const panScale = () => 2 * orb.cur.r * Math.tan(camera.fov * Math.PI / 360) / canvas.clientHeight;
+  function panBy(dx, dy) { const g = orb.goal, s = panScale(), th = orb.cur.th;
+    g.t.x += (-Math.cos(th) * dx - Math.sin(th) * dy) * s; g.t.z += (Math.sin(th) * dx - Math.cos(th) * dy) * s; clampGoal(); }
+  function rotateBy(dx, dy) { const h = Math.max(canvas.clientHeight || innerHeight, 700) /* same feel on a small phone view */; orb.goal.th -= 2 * Math.PI * dx / h * 0.7; orb.goal.phi -= 2 * Math.PI * dy / h * 0.7; clampGoal(); }
+  const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), gRay = new THREE.Raycaster(), gHit = new THREE.Vector3();
+  function zoomBy(f, cx, cy) { const g = orb.goal, r0 = g.r; g.r *= f; clampGoal(); const real = g.r / r0;
+    if (cx !== undefined) { const r = canvas.getBoundingClientRect(); gRay.setFromCamera(new THREE.Vector2((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1), camera);
+      if (gRay.ray.intersectPlane(ground, gHit)) { g.t.x = gHit.x + (g.t.x - gHit.x) * real; g.t.z = gHit.z + (g.t.z - gHit.z) * real; clampGoal(); } } }
+  // pointers: 1 = rotate (pan with right/middle button or Shift/Ctrl/⌘), 2 = pinch zoom + pan
+  const ptrs = new Map(); let camDrag = false, swallowClick = false;
+  function camDown(e, el) { if (!canCam() || (e.pointerType === 'mouse' && e.button > 2)) return;
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, pan: e.button === 1 || e.button === 2 || e.shiftKey || e.ctrlKey || e.metaKey, el });
+    if (ptrs.size === 2) startDrag(); }
+  // capture only once it is really a drag: capturing on pointerdown would retarget the click of a simple tap
+  function startDrag() { camDrag = true; ptrs.forEach((p, id) => { try { p.el.setPointerCapture(id); } catch (err) {} }); }
+  function camMove(e) { const p = ptrs.get(e.pointerId); if (!p) return;
+    if (!canCam()) { ptrs.clear(); camDrag = false; return; }
+    if (!camDrag && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) > 6) startDrag();
+    if (!camDrag) return; takeCamera(); hideTip();
+    if (ptrs.size >= 2) { const [a, b] = [...ptrs.values()]; const d0 = Math.hypot(a.x - b.x, a.y - b.y), m0 = [(a.x + b.x) / 2, (a.y + b.y) / 2];
+      p.x = e.clientX; p.y = e.clientY; const d1 = Math.hypot(a.x - b.x, a.y - b.y), m1 = [(a.x + b.x) / 2, (a.y + b.y) / 2];
+      if (d0 > 0 && d1 > 0) zoomBy(d0 / d1, m1[0], m1[1]); panBy(m1[0] - m0[0], m1[1] - m0[1]); return; }
+    const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+    if (p.pan) panBy(dx, dy); else rotateBy(dx, dy); }
+  function camUp(e) { if (!ptrs.has(e.pointerId)) return; ptrs.delete(e.pointerId);
+    if (!ptrs.size) { if (camDrag) { swallowClick = true; setTimeout(() => swallowClick = false, 0); } camDrag = false; }
+    else ptrs.forEach(p => { p.x0 = p.x; p.y0 = p.y; }); }
+  canvas.addEventListener('pointerdown', e => camDown(e, canvas));
+  addEventListener('pointermove', camMove); addEventListener('pointerup', camUp); addEventListener('pointercancel', camUp);
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  function onWheel(e) { if (!canCam() || narrow && e.currentTarget !== canvas) return; e.preventDefault(); takeCamera(); hideTip();
+    const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY; zoomBy(Math.exp(K.clamp(dy, -200, 200) * 0.0015), e.clientX, e.clientY); }
+  canvas.addEventListener('wheel', onWheel, { passive: false });
+  // dragging on the printed left page (not on its buttons) also turns the camera; a drag never counts as a click
+  const NO_DRAG = 'button, input, select, textarea, a, label, .opt, .flap';
+  pageEl.addEventListener('pointerdown', e => { if (narrow || e.target.closest(NO_DRAG)) return; camDown(e, pageEl); });
+  pageEl.addEventListener('wheel', onWheel, { passive: false });
+  pageEl.addEventListener('click', e => { if (swallowClick) { e.stopPropagation(); e.preventDefault(); swallowClick = false; } }, true);
+  // reset button
+  const camBtn = document.createElement('button'); camBtn.id = 'camReset'; camBtn.type = 'button';
+  camBtn.title = ui.camReset + '\n' + ui.camHelp; camBtn.setAttribute('aria-label', ui.camReset);
+  camBtn.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M6.2 2.8v4.4h4.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg>';
+  camBtn.onclick = () => resetCamera(); document.body.append(camBtn);
+  const markAway = () => camBtn.classList.toggle('away', camMode === 'user' && !camResetting);
+
   /* ---------- navigation ---------- */
   const ttl = $('#ttl'), dots = $('#dots');
   function updateBar() { ttl.textContent = (SP[cur].kind === 'cover' ? '' : cur + '. ') + SP[cur].short;
@@ -179,7 +297,7 @@ export async function startViewer({ book: input, base = '.', allowCustom = true 
   async function go(n) {
     if (busy || n === cur || n < 0 || n >= SP.length) return; busy = true; hideTip();
     try {
-      if (camMode !== 'home') { camMode = 'home'; await flyTo(camHome.pos, camHome.look, 0.8); }
+      if (camMode !== 'home' && camMode !== 'user') { camMode = 'home'; await flyTo(camHome.pos, camHome.look, 0.8); } // the reader's own view is kept across pages
       const dir = n > cur ? 1 : -1; pageEl.classList.add('hidden'); await foldDown(current);
       sheet.visible = true; setSheet(dir > 0 ? 0 : Math.PI, dir); const old = current;
       old.G.visible = false; // flat labels and readout cards don't fold; the sheet now covers the page, so hide them
@@ -191,7 +309,7 @@ export async function startViewer({ book: input, base = '.', allowCustom = true 
   }
   $('#prev').onclick = () => go(cur - 1); $('#next').onclick = () => go(cur + 1);
   if (book.dir === 'rtl') { $('#bar').dir = 'rtl'; $('#prev').textContent = '→'; $('#next').textContent = '←'; }
-  addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; if (e.key === 'ArrowRight') go(cur + (book.dir === 'rtl' ? -1 : 1)); if (e.key === 'ArrowLeft') go(cur + (book.dir === 'rtl' ? 1 : -1)); });
+  addEventListener('keydown', e => { if (e.target.tagName === 'INPUT' || lensOpen) return; if (e.key === 'ArrowRight') go(cur + (book.dir === 'rtl' ? -1 : 1)); if (e.key === 'ArrowLeft') go(cur + (book.dir === 'rtl' ? 1 : -1)); });
   addEventListener('hashchange', () => { const m = /^#p(\d+)$/.exec(location.hash); const n = m ? +m[1] : 0; if (n !== cur) go(n); });
   const demoBtn = $('#demo'); demoBtn.textContent = '▶ ' + ui.demo;
   demoBtn.onclick = async () => { if (busy || demoRunning || !current.demo.length) return; demoRunning = true; demoBtn.disabled = true; camMode = 'demo'; const lesson = cur;
@@ -211,7 +329,7 @@ export async function startViewer({ book: input, base = '.', allowCustom = true 
 
   /* ---------- loop ---------- */
   const clock = new THREE.Clock(), tmp = new THREE.Vector3();
-  function loop() { const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime; stepTweens(dt); if (current) current.update(dt, t);
+  function loop() { const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime; stepTweens(dt); stepOrb(dt); markAway(); if (current) current.update(dt, t);
     billboards.forEach(b => { b.getWorldPosition(tmp); b.rotation.y = Math.atan2(camera.position.x - tmp.x, camera.position.z - tmp.z); });
     renderer.render(scene, camera); placePage(); requestAnimationFrame(loop); }
 
